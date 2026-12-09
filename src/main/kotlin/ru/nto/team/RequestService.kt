@@ -58,11 +58,26 @@ class RequestService(
         return requests.save(request).toDetailsDto()
     }
 
-    fun cancel(code: String, id: Long): RequestDetailsDto =
-        throw ApiException(501, "Task not implemented")
+    @Transactional
+    fun cancel(code: String, id: Long): RequestDetailsDto {
+        val host = staffService.requireStaff(code)
+        val request = owned(id, host.id)
+        if (request.status != RequestStatus.PENDING) throw ApiException(409, "Invalid status transition")
+        request.status = RequestStatus.CANCELLED
+        request.updatedAt = currentTimestamp()
+        return requests.save(request).toDetailsDto()
+    }
 
-    fun decide(id: Long, body: DecisionBody): RequestDetailsDto =
-        throw ApiException(501, "Task not implemented")
+    @Transactional
+    fun decide(id: Long, body: DecisionBody): RequestDetailsDto {
+        val request = requests.findById(id).orElseThrow { ApiException(404, "Request not found") }
+        val decision = RequestValidation.decision(body)
+        if (request.status != RequestStatus.PENDING) throw ApiException(409, "Invalid status transition")
+        request.status = decision.status
+        request.comment = decision.comment
+        request.updatedAt = currentTimestamp()
+        return requests.save(request).toDetailsDto()
+    }
 
     private fun owned(id: Long, hostId: Long): PassRequest =
         requests.findByIdAndHostId(id, hostId) ?: throw ApiException(404, "Request not found")
